@@ -1,3 +1,4 @@
+import { config } from "dotenv";
 import User from "../model/user.model.js";
 import jwt from "jsonwebtoken";
 
@@ -29,15 +30,29 @@ const registerUser = async (req, res) => {
       password: password,
     });
 
-    const token = jwt.sign(
+    const accessToken = jwt.sign(
       {
         id: newUser._id,
       },
       process.env.JWT_SECRET,
       {
-        expiresIn: "3h",
+        expiresIn: "15m",
       },
     );
+    const refreshToken = jwt.sign(
+      {
+        id: newUser._id,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" },
+    );
+
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
 
     res.status(201).json({
       message: "new user created successfully",
@@ -45,7 +60,7 @@ const registerUser = async (req, res) => {
         username: newUser.username,
         email: newUser.email,
       },
-      token,
+      accessToken,
     });
   } catch (error) {
     res.status(500).json({
@@ -88,4 +103,49 @@ const getMe = async (req, res) => {
   }
 };
 
-export { registerUser, getMe };
+const refresh = async (req, res) => {
+  const refreshToken = req.cookies.refreshToken;
+
+  //if token does not exist meaning unauthorized user
+  if (!refreshToken) {
+    res.status(401).json({
+      message: "token not found",
+    });
+  }
+
+  const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
+
+  const newAccessToken = jwt.sign(
+    {
+      id: decoded.id,
+    },
+    process.env.JWT_SECRET,
+    {
+      expiresIn: "15m",
+    },
+  );
+
+  const newRefreshToken = jwt.sign(
+    {
+      id: decoded.id,
+    },
+    process.env.JWT_SECRET,
+    {
+      expiresIn: "7d",
+    },
+  );
+
+  res.cookie("refreshToken", refreshToken, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "strict",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+
+  res.status(200).json({
+    message: "New Access Token generated successfully",
+    newAccessToken,
+  });
+};
+
+export { registerUser, getMe, refresh };
